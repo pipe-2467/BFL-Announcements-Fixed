@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BFL Party - Receiver Terminal</title>
+    <style>
+        body {
+            background-color: #050505;
+            color: #00ff00;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 20px;
+            margin: 0;
+        }
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            border: 1px solid #00ff00;
+            padding: 20px;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.2);
+        }
+        .start-btn {
+            background: #00ff00;
+            color: #000;
+            border: none;
+            padding: 15px 25px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            margin-bottom: 20px;
+            font-family: inherit;
+        }
+        .alert-banner {
+            border: 2px solid #ff0000;
+            color: #ff3333;
+            padding: 15px;
+            margin: 15px 0;
+            background: rgba(255, 0, 0, 0.1);
+            display: none;
+        }
+        .history-box {
+            margin-top: 25px;
+            border-top: 1px dashed #00ff00;
+            padding-top: 15px;
+        }
+        .history-item {
+            background: #111;
+            border-left: 3px solid #00ff00;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>[ BFL PARTY - BROADCAST LISTENER ]</h2>
+    <button id="listenBtn" class="start-btn" onclick="initListener()">▶ คลิกตรงนี้เพื่อเริ่มรับฟัง LIVE AUDIO</button>
+
+    <div id="statusText">SYSTEM STATUS: IDLE</div>
+
+    <div id="alertBanner" class="alert-banner">
+        <h3 id="alertHeader">📢 ประกาศล่าสุด!</h3>
+        <p id="alertBody" style="font-size: 18px; font-weight: bold;"></p>
+        <small id="alertTime"></small>
+    </div>
+
+    <div class="history-box">
+        <h3>📜 ประวัติการประกาศย้อนหลัง</h3>
+        <div id="historyList"></div>
+    </div>
+</div>
+
+<script>
+    let lastProcessedId = 0; // ตั้งค่าเริ่มต้นเป็น 0 เพื่อรองรับ ID 1 ได้ทันที
+    let isListening = false;
+
+    const ALERTS_URL = "https://raw.githubusercontent.com/pipe-2467/BFL-Party-s-warning/refs/heads/main/alerts.json";
+    const REPO_A_BASE = "https://raw.githubusercontent.com/pipe-2467/BFL-Party-s-warning/refs/heads/main/";
+
+    function initListener() {
+        isListening = true;
+        document.getElementById('listenBtn').style.display = 'none';
+        document.getElementById('statusText').innerText = "SYSTEM STATUS: 🟢 LIVE LISTENING ACTIVE";
+        
+        fetchAlerts();
+        setInterval(fetchAlerts, 3000); // ดักฟังข้อมูลทุกๆ 3 วินาที
+    }
+
+    async function fetchAlerts() {
+        try {
+            const response = await fetch(ALERTS_URL + "?t=" + Date.now(), { cache: "no-store" });
+            if (!response.ok) return;
+
+            const data = await response.json();
+            if (!data.alerts || data.alerts.length === 0) return;
+
+            // อัปเดตรายการย้อนหลังเสมอ
+            renderHistory(data.alerts);
+
+            const latest = data.alerts[data.alerts.length - 1];
+
+            // ถ้าเจอ ID ใหม่กว่าที่เราเคยอ่าน (รวมถึง ID 1 ตอนเปิดเว็บครั้งแรก)
+            if (latest.id > lastProcessedId) {
+                lastProcessedId = latest.id;
+                triggerAlertProcess(latest);
+            }
+        } catch (err) {
+            console.error("Fetch Error:", err);
+        }
+    }
+
+    function triggerAlertProcess(alertData) {
+        // 1. แสดงข้อความประกาศบนหน้าเว็บ
+        const banner = document.getElementById('alertBanner');
+        document.getElementById('alertBody').innerText = alertData.message;
+        document.getElementById('alertTime').innerText = "เวลา: " + alertData.time + " (ID: " + alertData.id + ")";
+        banner.style.display = "block";
+
+        if (!isListening) return;
+
+        // 2. เล่นเสียง Intro (.webm)
+        const introAudio = new Audio(REPO_A_BASE + "BFL-Partys-alert.webm?t=" + Date.now());
+        
+        introAudio.play().then(() => {
+            console.log("▶ Playing Intro Sound...");
+        }).catch(e => console.warn("Audio autoplay error:", e));
+
+        // 3. เมื่อเสียง Intro เล่นจบ จะเล่นเสียง TTS (.webm) ต่อทันที
+        introAudio.onended = function() {
+            const ttsUrl = REPO_A_BASE + "announcements/bfl-Announcement-" + alertData.id + ".webm?t=" + Date.now();
+            const ttsAudio = new Audio(ttsUrl);
+
+            ttsAudio.play().then(() => {
+                console.log("▶ Playing TTS Announcement...");
+            }).catch(e => console.warn("TTS Sound not found or error:", e));
+        };
+    }
+
+    function renderHistory(alerts) {
+        const list = document.getElementById('historyList');
+        list.innerHTML = "";
+        
+        const reversed = [...alerts].reverse();
+        reversed.forEach(item => {
+            const div = document.createElement('div');
+            div.className = 'history-item';
+            div.innerHTML = `<strong>[${item.time}] ID ${item.id}:</strong> ${item.message}`;
+            list.appendChild(div);
+        });
+    }
+</script>
+
+</body>
+</html>
